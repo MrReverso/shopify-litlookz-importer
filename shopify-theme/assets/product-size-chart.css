@@ -1,0 +1,70 @@
+.product-size-chart {
+  margin: 0.75rem 0;
+}
+
+.product-size-chart__button {
+  border: 1px solid rgba(var(--color-foreground), 0.35);
+  background: rgb(var(--color-background));
+  color: rgb(var(--color-foreground));
+  cursor: pointer;
+  padding: 0.75rem 1rem;
+  min-height: 44px;
+}
+
+.product-size-chart__modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  padding: 1rem;
+}
+
+.product-size-chart__modal[hidden] {
+  display: none;
+}
+
+.product-size-chart__panel {
+  position: relative;
+  width: min(760px, 100%);
+  max-height: 88vh;
+  overflow: auto;
+  background: rgb(var(--color-background));
+  color: rgb(var(--color-foreground));
+  padding: 1.5rem;
+}
+
+.product-size-chart__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  font-size: 2rem;
+  cursor: pointer;
+}
+
+.product-size-chart__table-wrap {
+  overflow-x: auto;
+}
+
+.product-size-chart table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.product-size-chart th,
+.product-size-chart td {
+  border: 1px solid rgba(var(--color-foreground), 0.16);
+  padding: 0.75rem;
+  text-align: left;
+}
+
+.product-size-chart img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
