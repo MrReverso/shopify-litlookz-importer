@@ -1,0 +1,44 @@
+{
+  "id": 123456789,
+  "handle": "sample-dress",
+  "title": "Sample Dress",
+  "description": "<p>A clean fixture description.</p><script>window.bad = true</script>",
+  "vendor": "Litlookz Studio",
+  "type": "Dress",
+  "tags": ["dress", "sample"],
+  "featured_image": "//www.litlookzstudio.com/cdn/shop/files/sample-front.jpg",
+  "images": [
+    "//www.litlookzstudio.com/cdn/shop/files/sample-front.jpg",
+    "//www.litlookzstudio.com/cdn/shop/files/sample-back.jpg"
+  ],
+  "options": [
+    { "name": "Color", "position": 1, "values": ["Black", "Ivory"] },
+    { "name": "Size", "position": 2, "values": ["S", "M"] }
+  ],
+  "variants": [
+    {
+      "id": 111,
+      "title": "Black / S",
+      "option1": "Black",
+      "option2": "S",
+      "sku": "SAMPLE-BLK-S",
+      "barcode": "0123456789012",
+      "price": 2999,
+      "compare_at_price": 4999,
+      "available": true,
+      "featured_image": {
+        "src": "//www.litlookzstudio.com/cdn/shop/files/sample-front.jpg"
+      }
+    },
+    {
+      "id": 112,
+      "title": "Ivory / M",
+      "option1": "Ivory",
+      "option2": "M",
+      "sku": "SAMPLE-IVR-M",
+      "price": "34.99",
+      "compare_at_price": null,
+      "available": false
+    }
+  ]
+}

@@ -1,69 +1,107 @@
 # Private Shopify Litlookz Importer
 
-Local Next.js app and worker for importing Litlookz Studio product or collection URLs into one Shopify store as draft products.
+Local, personal-use importer for one Shopify store. This branch intentionally contains Phase 1 and Phase 2 only: app foundation, safe URL detection, Shopify connection testing, Litlookz single-product extraction, normalization, and editable preview.
 
-## Installation
+It does not contain public OAuth, accounts, subscriptions, billing, Shopify App Store infrastructure, multi-store support, collection imports, size-chart extraction, or Shopify product creation yet.
+
+## Current Phase
+
+Phase 1:
+
+- Next.js App Router with strict TypeScript
+- Tailwind CSS admin-style dashboard
+- Prisma + SQLite
+- Zod environment validation
+- Safe Litlookz URL parser and product/collection detection
+- Server-only Shopify GraphQL client
+- Shopify connection test endpoint
+- `.env.example`, `.gitignore`, tests, and docs
+
+Phase 2:
+
+- Litlookz `/products/{handle}.js` extraction
+- Product normalization for images, options, variants, prices, and compare-at prices
+- Sanitized HTML description storage
+- Product preview and editing
+- Fixture-based tests with no live Litlookz dependency
+
+## Install
 
 ```bash
 npm install
 cp .env.example .env
-npx playwright install chromium
 npm run db:generate
 npm run db:migrate
 ```
 
+If Prisma's schema engine fails on your local Node/OS combination, apply the checked-in SQLite migration directly:
+
+```bash
+sqlite3 prisma/dev.db < prisma/migrations/20260707143000_init/migration.sql
+```
+
 ## Shopify Custom App Setup
 
-Create a Shopify custom app in your store admin, install it, then copy the Admin API access token into `.env`.
+Create a Shopify custom app in your store admin and install it to your own store. Put the real values in your local `.env`; never commit that file.
 
-Required scopes:
+Minimum scope for Phase 1 connection testing:
 
-- `write_products`
 - `read_products`
-- `write_files`
-- `read_files`
-- `write_content`
-- `read_content`
 
-## Environment Variables
+Later import phases will require write scopes, but they are not used in this branch.
 
-Use `.env.example` as the template. `SHOPIFY_ADMIN_ACCESS_TOKEN` is read only by server routes and the worker, never by browser code.
+## Environment
+
+```env
+DATABASE_URL="file:./dev.db"
+SHOPIFY_STORE_DOMAIN="your-store.myshopify.com"
+SHOPIFY_ADMIN_ACCESS_TOKEN="shpat_xxxxxxxxx"
+SHOPIFY_API_VERSION="2026-07"
+IMPORT_CONCURRENCY="1"
+PLAYWRIGHT_HEADLESS="true"
+```
+
+The Shopify Admin token is only read by server route handlers and is never exposed to client-side code.
 
 ## Run
 
-Start the app and worker in separate terminals:
-
 ```bash
 npm run dev
-npm run worker
 ```
 
-Open `http://localhost:3000`, paste a Litlookz product or collection URL, review the extracted products, confirm permission, and import selected products.
+Open `http://localhost:3000`.
 
-## Product Imports
+Use the Shopify test button after `.env` is configured. Paste a Litlookz product URL such as:
 
-Product URLs use `/products/[handle]`. The worker fetches Shopify-style product JSON first, falls back to HTML, extracts a product-specific size chart with Playwright, and leaves the product in `READY_FOR_REVIEW`.
+```text
+https://www.litlookzstudio.com/products/example-product
+```
 
-## Collection Imports
+Collection URLs are recognized by the parser, but collection importing starts in Phase 3 and is intentionally blocked here.
 
-Collection URLs use `/collections/[handle]`. Discovery tries Shopify collection JSON, then paginated HTML. Each product is saved as its own queue item so failures do not stop the collection.
-
-## Dawn Size Chart
-
-Copy `shopify-theme/snippets/product-size-chart.liquid`, `shopify-theme/assets/product-size-chart.js`, and `shopify-theme/assets/product-size-chart.css` into Dawn. Follow `shopify-theme/README.md` to add the asset tags and render the snippet beside the Size selector.
-
-## Tests
+## Checks
 
 ```bash
-npm test
+npm run format:check
+npm run lint
+npm run test -- --run
+npm run db:generate
+npm run build
+npx tsc --noEmit
 ```
 
-Fixtures live in `tests/fixtures` and do not depend on the live Litlookz site.
+## Security Notes
 
-## Troubleshooting
+- `.env`, `.env.local`, SQLite database files, downloads, screenshots, temporary files, and logs are ignored.
+- Source URLs must be HTTPS Litlookz Studio URLs.
+- Unsupported domains, URL credentials, custom ports, fragments, and query parameters are rejected or stripped.
+- Browser-submitted edited product JSON is validated with Zod before being saved.
 
-- Shopify test fails: verify `SHOPIFY_STORE_DOMAIN`, token, and scopes.
-- Worker does nothing: check that `npm run worker` is running and that items are selected.
-- Size chart missing: the product can still be imported; the UI shows `NOT_FOUND`.
-- Duplicate product skipped: the local `ImportedProduct` table already has the same source fingerprint.
-- Prisma schema engine fails locally: the checked-in SQL migration can be applied with `sqlite3 prisma/dev.db < prisma/migrations/20260707143000_init/migration.sql` after setting `DATABASE_URL="file:./dev.db"`.
+## Not Implemented Yet
+
+- Collection discovery/imports
+- Background worker queue
+- Size-chart extraction
+- Shopify draft product creation
+- Shopify media upload
+- Dawn theme integration

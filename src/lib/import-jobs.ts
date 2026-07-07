@@ -1,53 +1,68 @@
 import { ImportJobStatus, ImportSourceType } from "@prisma/client";
 import { AppError } from "./errors";
-import { discoverLitlookzCollection } from "./litlookz/collection";
+import { extractLitlookzProduct } from "./litlookz/product";
 import { prisma } from "./prisma";
 import { parseSourceUrl } from "./source-url";
 
 export async function createImportJob(sourceUrl: string) {
   const parsed = parseSourceUrl(sourceUrl);
+
+  if (parsed.type === "COLLECTION") {
+    throw new AppError(
+      "COLLECTION_IMPORT_NOT_READY",
+      "Collection URLs are detected, but collection import starts in Phase 3.",
+      true,
+    );
+  }
+
   const job = await prisma.importJob.create({
     data: {
       sourceUrl: parsed.normalizedUrl,
-      sourceType: parsed.type === "PRODUCT" ? ImportSourceType.PRODUCT : ImportSourceType.COLLECTION,
-      sourceCollectionHandle: parsed.type === "COLLECTION" ? parsed.handle : undefined,
-      status: parsed.type === "PRODUCT" ? ImportJobStatus.DISCOVERED : ImportJobStatus.DISCOVERING
-    }
+      sourceType: ImportSourceType.PRODUCT,
+      status: ImportJobStatus.QUEUED,
+    },
   });
 
-  if (parsed.type === "PRODUCT") {
-    await prisma.importItem.create({
-      data: {
-        importJobId: job.id,
-        sourceUrl: parsed.normalizedUrl,
-        normalizedSourceUrl: parsed.normalizedUrl,
-        sourceHandle: parsed.handle
-      }
-    });
-    return prisma.importJob.update({ where: { id: job.id }, data: { totalItems: 1 } });
-  }
+  const item = await prisma.importItem.create({
+    data: {
+      importJobId: job.id,
+      sourceUrl: parsed.normalizedUrl,
+      normalizedSourceUrl: parsed.normalizedUrl,
+      sourceHandle: parsed.handle,
+      status: "EXTRACTING",
+    },
+  });
 
   try {
-    const collection = await discoverLitlookzCollection(parsed.handle);
-    if (collection.productUrls.length === 0) throw new AppError("COLLECTION_DISCOVERY_FAILED", "No product URLs were found in the collection.", true);
-    await prisma.importItem.createMany({
-      data: collection.productUrls.map((url) => {
-        const product = parseSourceUrl(url);
-        if (product.type !== "PRODUCT") throw new AppError("COLLECTION_DISCOVERY_FAILED", "Collection contained a non-product URL.", true);
-        return { importJobId: job.id, sourceUrl: url, normalizedSourceUrl: product.normalizedUrl, sourceHandle: product.handle };
-      })
+    const product = await extractLitlookzProduct(parsed.handle);
+    await prisma.importItem.update({
+      where: { id: item.id },
+      data: {
+        sourceProductId: product.sourceProductId,
+        status: "READY_FOR_REVIEW",
+        extractionStatus: "PRODUCT_EXTRACTED",
+        normalizedProductJson: product,
+        editedProductJson: product,
+      },
     });
+
     return prisma.importJob.update({
       where: { id: job.id },
-      data: {
-        sourceCollectionTitle: collection.title,
-        destinationCollectionTitle: collection.title,
-        totalItems: collection.productUrls.length,
-        status: ImportJobStatus.DISCOVERED
-      }
+      data: { totalItems: 1, status: ImportJobStatus.READY_FOR_REVIEW },
     });
   } catch (error) {
-    await prisma.importJob.update({ where: { id: job.id }, data: { status: ImportJobStatus.FAILED } });
+    await prisma.importItem.update({
+      where: { id: item.id },
+      data: {
+        status: "FAILED",
+        extractionStatus: "FAILED",
+        ...errorFields(error),
+      },
+    });
+    await prisma.importJob.update({
+      where: { id: job.id },
+      data: { status: ImportJobStatus.FAILED },
+    });
     throw error;
   }
 }
@@ -55,26 +70,17 @@ export async function createImportJob(sourceUrl: string) {
 export async function getImportJob(jobId: string) {
   return prisma.importJob.findUnique({
     where: { id: jobId },
-    include: { items: { orderBy: { createdAt: "asc" } } }
+    include: { items: { orderBy: { createdAt: "asc" } } },
   });
 }
 
-export async function refreshJobCounts(jobId: string) {
-  const [completedItems, failedItems, skippedItems, totalItems] = await Promise.all([
-    prisma.importItem.count({ where: { importJobId: jobId, status: "COMPLETED" } }),
-    prisma.importItem.count({ where: { importJobId: jobId, status: "FAILED" } }),
-    prisma.importItem.count({ where: { importJobId: jobId, status: "SKIPPED" } }),
-    prisma.importItem.count({ where: { importJobId: jobId } })
-  ]);
-  const done = completedItems + failedItems + skippedItems;
-  return prisma.importJob.update({
-    where: { id: jobId },
-    data: {
-      totalItems,
-      completedItems,
-      failedItems,
-      skippedItems,
-      status: done >= totalItems && totalItems > 0 ? ImportJobStatus.COMPLETED : undefined
-    }
-  });
+function errorFields(error: unknown) {
+  if (error instanceof AppError)
+    return { errorCode: error.code, errorMessage: error.message };
+  if (error instanceof Error)
+    return { errorCode: "PRODUCT_EXTRACT_FAILED", errorMessage: error.message };
+  return {
+    errorCode: "PRODUCT_EXTRACT_FAILED",
+    errorMessage: "Product extraction failed.",
+  };
 }

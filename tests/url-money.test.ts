@@ -1,21 +1,51 @@
 import { describe, expect, it } from "vitest";
-import { addMoney, centsToDecimal, decimalToCents, multiplyMoney, roundTo99 } from "@/lib/money";
-import { normalizeSourceUrl, parseSourceUrl, sourceFingerprint } from "@/lib/source-url";
+import {
+  addMoney,
+  centsToDecimal,
+  decimalToCents,
+  multiplyMoney,
+  roundTo99,
+} from "@/lib/money";
+import {
+  normalizeSourceUrl,
+  parseSourceUrl,
+  sourceFingerprint,
+} from "@/lib/source-url";
 
 describe("source URL parsing", () => {
   it("normalizes product URLs", () => {
-    expect(normalizeSourceUrl("https://WWW.litlookzstudio.com/products/example-product/?utm_source=x#reviews")).toBe(
-      "https://www.litlookzstudio.com/products/example-product"
-    );
+    expect(
+      normalizeSourceUrl(
+        "https://WWW.litlookzstudio.com/products/example-product/?utm_source=x#reviews",
+      ),
+    ).toBe("https://www.litlookzstudio.com/products/example-product");
   });
 
   it("detects product and collection URLs", () => {
-    expect(parseSourceUrl("https://www.litlookzstudio.com/products/a").type).toBe("PRODUCT");
-    expect(parseSourceUrl("https://litlookzstudio.com/collections/b").type).toBe("COLLECTION");
+    expect(
+      parseSourceUrl("https://www.litlookzstudio.com/products/a").type,
+    ).toBe("PRODUCT");
+    expect(
+      parseSourceUrl("https://litlookzstudio.com/collections/b").type,
+    ).toBe("COLLECTION");
   });
 
   it("rejects unsupported hostnames", () => {
-    expect(() => parseSourceUrl("https://example.com/products/a")).toThrow(/litlookzstudio/);
+    expect(() => parseSourceUrl("https://example.com/products/a")).toThrow(
+      /litlookzstudio/,
+    );
+  });
+
+  it("rejects unsafe URL forms", () => {
+    expect(() =>
+      parseSourceUrl("http://www.litlookzstudio.com/products/a"),
+    ).toThrow(/HTTPS/);
+    expect(() =>
+      parseSourceUrl("https://user:pass@www.litlookzstudio.com/products/a"),
+    ).toThrow(/Credentials/);
+    expect(() =>
+      parseSourceUrl("https://www.litlookzstudio.com:444/products/a"),
+    ).toThrow(/ports/);
   });
 });
 
@@ -34,6 +64,8 @@ describe("money helpers", () => {
   });
 
   it("creates duplicate fingerprints", () => {
-    expect(sourceFingerprint("litlookz", "https://x/products/a", "1")).toBe("litlookz:https://x/products/a:1");
+    expect(sourceFingerprint("litlookz", "https://x/products/a", "1")).toBe(
+      "litlookz:https://x/products/a:1",
+    );
   });
 });

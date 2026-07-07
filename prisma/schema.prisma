@@ -14,10 +14,8 @@ enum ImportSourceType {
 
 enum ImportJobStatus {
   QUEUED
-  DISCOVERING
   DISCOVERED
   READY_FOR_REVIEW
-  IMPORTING
   COMPLETED
   FAILED
 }
@@ -26,27 +24,7 @@ enum ImportItemStatus {
   QUEUED
   EXTRACTING
   PRODUCT_EXTRACTED
-  EXTRACTING_SIZE_CHART
-  SIZE_CHART_EXTRACTED
   READY_FOR_REVIEW
-  READY_FOR_IMPORT
-  IMPORTING
-  PRODUCT_CREATED
-  MEDIA_UPLOADING
-  MEDIA_UPLOADED
-  SIZE_CHART_ATTACHED
-  COLLECTION_ASSIGNED
-  COMPLETED
-  SKIPPED
-  FAILED
-}
-
-enum SizeChartStatus {
-  PENDING
-  NOT_FOUND
-  TABLE
-  IMAGE
-  SCREENSHOT
   FAILED
 }
 
@@ -59,9 +37,6 @@ model ImportJob {
   destinationCollectionTitle String?
   status                 ImportJobStatus @default(QUEUED)
   totalItems             Int             @default(0)
-  completedItems         Int             @default(0)
-  failedItems            Int             @default(0)
-  skippedItems           Int             @default(0)
   createdAt              DateTime        @default(now())
   updatedAt              DateTime        @updatedAt
   items                  ImportItem[]
@@ -78,42 +53,14 @@ model ImportItem {
   selected              Boolean         @default(true)
   status                ImportItemStatus @default(QUEUED)
   extractionStatus      String?
-  sizeChartStatus       SizeChartStatus @default(PENDING)
-  importStatus          String?
   normalizedProductJson Json?
   editedProductJson     Json?
-  shopifyProductId      String?
-  shopifyProductHandle  String?
   errorCode             String?
   errorMessage          String?
-  retryCount            Int             @default(0)
-  retryAfter            DateTime?
-  lockedAt              DateTime?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 
   @@index([importJobId])
-  @@index([status, retryAfter])
+  @@index([status])
   @@unique([importJobId, normalizedSourceUrl])
-}
-
-model SizeChartAsset {
-  id                 String   @id @default(cuid())
-  fingerprint        String   @unique
-  type               String
-  normalizedDataJson Json?
-  localFilePath      String?
-  shopifyFileId      String?
-  shopifyCdnUrl      String?
-  createdAt          DateTime @default(now())
-}
-
-model ImportedProduct {
-  id                   String   @id @default(cuid())
-  sourceUrl            String
-  sourceProductId      String?
-  sourceFingerprint    String   @unique
-  shopifyProductId     String
-  shopifyProductHandle String
-  lastImportedAt       DateTime @default(now())
 }

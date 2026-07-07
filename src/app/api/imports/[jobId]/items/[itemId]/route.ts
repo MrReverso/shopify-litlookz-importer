@@ -6,21 +6,30 @@ import { errorToMessage } from "@/lib/errors";
 
 const patchSchema = z.object({
   selected: z.boolean().optional(),
-  editedProductJson: normalizedProductSchema.optional()
+  editedProductJson: normalizedProductSchema.optional(),
 });
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ jobId: string; itemId: string }> }) {
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ jobId: string; itemId: string }> },
+) {
   try {
     const { jobId, itemId } = await params;
     const body = patchSchema.parse(await request.json());
-    const existing = await prisma.importItem.findFirst({ where: { id: itemId, importJobId: jobId } });
-    if (!existing) return NextResponse.json({ error: { code: "NOT_FOUND", message: "Import item not found." } }, { status: 404 });
+    const existing = await prisma.importItem.findFirst({
+      where: { id: itemId, importJobId: jobId },
+    });
+    if (!existing)
+      return NextResponse.json(
+        { error: { code: "NOT_FOUND", message: "Import item not found." } },
+        { status: 404 },
+      );
     const item = await prisma.importItem.update({
       where: { id: itemId },
       data: {
         selected: body.selected,
-        editedProductJson: body.editedProductJson
-      }
+        editedProductJson: body.editedProductJson,
+      },
     });
     return NextResponse.json({ item });
   } catch (error) {
