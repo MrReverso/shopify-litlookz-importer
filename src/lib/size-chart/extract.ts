@@ -1,11 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { chromium } from "playwright";
-import { env } from "../env";
+import * as cheerio from "cheerio";
 import { AppError } from "../errors";
 import { safeFetch } from "../security/fetch";
 import type { NormalizedSizeChart } from "../types";
+import { withSharedPage } from "./browser-manager";
 import {
   fingerprintSizeChart,
   inferUnit,
@@ -19,30 +19,26 @@ export async function extractSizeChart(
   fingerprint?: string;
   localFilePath?: string;
 }> {
-  const browser = await chromium.launch({ headless: env.PLAYWRIGHT_HEADLESS });
-  const page = await browser.newPage();
-  page.setDefaultTimeout(12000);
-  try {
-    await page.goto(sourceUrl, {
-      waitUntil: "load",
-      timeout: 20000,
-    });
-    await page.evaluate(() => window.scrollBy(0, Math.floor(window.innerHeight * 0.8)));
+  const staticChart = await extractStaticSizeChart(sourceUrl);
+  if (staticChart.chart) return staticChart;
+
+  return withSharedPage(async (page) => {
+    page.setDefaultTimeout(12000);
+    await page.goto(sourceUrl, { waitUntil: "load", timeout: 20000 });
+    await page.evaluate(() =>
+      window.scrollBy(0, Math.floor(window.innerHeight * 0.8)),
+    );
     await page.waitForTimeout(2500);
-    const beforeDialogs = await page
-      .locator(
-        "dialog:visible, [role='dialog']:visible, .modal:visible, .drawer:visible, .popup:visible, .popover:visible",
-      )
-      .count();
+
+    const modalSelector =
+      "dialog:visible, [role='dialog']:visible, .modal:visible, .drawer:visible, .popup:visible, .popover:visible";
+    const beforeDialogs = await page.locator(modalSelector).count();
     const trigger = await findSizeChartTrigger(page);
     if (!trigger) return {};
     await trigger.click({ timeout: 8000 });
     await page.waitForTimeout(1000);
-    const container = page
-      .locator(
-        "dialog:visible, [role='dialog']:visible, .modal:visible, .drawer:visible, .popup:visible, .popover:visible",
-      )
-      .nth(beforeDialogs);
+
+    const container = page.locator(modalSelector).nth(beforeDialogs);
     const root =
       (await container.count()) > 0 ? container : page.locator("body");
     const table = root.locator("table").first();
@@ -91,6 +87,7 @@ export async function extractSizeChart(
       };
       return { chart, fingerprint: fingerprintSizeChart(chart) };
     }
+
     const image = root.locator("img").first();
     if ((await image.count()) > 0) {
       const srcset = await image.getAttribute("srcset");
@@ -115,6 +112,7 @@ export async function extractSizeChart(
         };
       }
     }
+
     if ((await container.count()) > 0) {
       const localFilePath = await screenshotPath(sourceUrl);
       await container.screenshot({ path: localFilePath });
@@ -135,12 +133,43 @@ export async function extractSizeChart(
       "SIZE_CHART_MODAL_EMPTY",
       "Size chart control opened but no usable chart was found.",
     );
-  } catch (error) {
+  }).catch((error) => {
     if (error instanceof AppError) throw error;
     return {};
-  } finally {
-    await browser.close();
-  }
+  });
+}
+
+async function extractStaticSizeChart(sourceUrl: string) {
+  const response = await safeFetch(sourceUrl, { maxBytes: 2_000_000 });
+  if (!response.ok) return {};
+  const $ = cheerio.load(await response.text());
+  const table = $("table")
+    .filter((_, element) =>
+      /size|bust|waist|length|shoulder/i.test($(element).text()),
+    )
+    .first();
+  if (!table.length) return {};
+  const matrix = table
+    .find("tr")
+    .toArray()
+    .map((tr) =>
+      $(tr)
+        .find("th,td")
+        .toArray()
+        .map((cell) => $(cell).text()),
+    );
+  const cleaned = normalizeTableFromMatrix(matrix);
+  if (cleaned.headers.length === 0 || cleaned.rows.length === 0) return {};
+  const chart: NormalizedSizeChart = {
+    type: "table",
+    title: "Size chart",
+    unit: inferUnit([...cleaned.headers, ...cleaned.rows.flat()].join(" ")),
+    headers: cleaned.headers,
+    rows: cleaned.rows,
+    notes: [],
+    sourceUrl,
+  };
+  return { chart, fingerprint: fingerprintSizeChart(chart) };
 }
 
 async function findSizeChartTrigger(page: import("playwright").Page) {
@@ -190,7 +219,11 @@ async function downloadChartImage(imageUrl: string) {
       true,
     );
   const bytes = Buffer.from(await response.arrayBuffer());
-  const ext = contentType.includes("png") ? "png" : "jpg";
+  const ext = contentType.includes("webp")
+    ? "webp"
+    : contentType.includes("png")
+      ? "png"
+      : "jpg";
   const dir = path.join(process.cwd(), "tmp", "size-charts");
   await fs.mkdir(dir, { recursive: true });
   const localFilePath = path.join(

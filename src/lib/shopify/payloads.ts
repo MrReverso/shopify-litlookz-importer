@@ -1,12 +1,18 @@
 import type { NormalizedProduct } from "../types";
-import { selectedProductImages } from "./media";
+import { buildVariantImageMap, selectedProductImages } from "./media";
 
 export function buildProductSetInput(
   product: NormalizedProduct,
-  mediaIds: string[] = [],
+  uploadedMedia: Array<{ sourceUrl: string; mediaId: string }> = [],
 ) {
   const selectedVariants = product.variants.filter(
     (variant) => variant.selected !== false,
+  );
+  const variantImageByPosition = new Map(
+    buildVariantImageMap(product, uploadedMedia).map((mapping) => [
+      mapping.variantPosition,
+      mapping.mediaId,
+    ]),
   );
   return {
     title: product.title,
@@ -33,8 +39,11 @@ export function buildProductSetInput(
         barcode: variant.barcode,
         sku: variant.sku,
         position: variant.position,
+        file: variantImageByPosition.get(variant.position)
+          ? { id: variantImageByPosition.get(variant.position) }
+          : undefined,
       })),
-    files: mediaIds.map((id) => ({ id })),
+    files: uploadedMedia.map((media) => ({ id: media.mediaId })),
     metafields: baseProductMetafields(product),
   };
 }
@@ -60,6 +69,12 @@ export function baseProductMetafields(product: NormalizedProduct) {
       key: "import_source_platform",
       type: "single_line_text_field",
       value: product.sourcePlatform,
+    },
+    {
+      namespace: "custom",
+      key: "import_source_adapter_id",
+      type: "single_line_text_field",
+      value: product.sourceAdapterId,
     },
     {
       namespace: "custom",

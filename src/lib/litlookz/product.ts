@@ -72,12 +72,16 @@ export async function extractLitlookzProduct(
       `Product JSON returned ${response.status}.`,
       true,
     );
-  return normalizeLitlookzProductJson(await response.json(), sourceUrl);
+  return normalizeLitlookzProductJson(await response.json(), sourceUrl, {
+    adapterId: "litlookz",
+    hostname: "www.litlookzstudio.com",
+  });
 }
 
 export function normalizeLitlookzProductJson(
   input: unknown,
   sourceUrl?: string,
+  source?: { adapterId: string; hostname: string },
 ): NormalizedProduct {
   const parsed = shopifyProductJsSchema.safeParse(input);
   if (!parsed.success)
@@ -95,7 +99,9 @@ export function normalizeLitlookzProductJson(
   const normalizedSourceUrl = sourceUrl ?? productUrlFromHandle(product.handle);
   const options = normalizeOptions(product.options, product.variants);
   const images = product.images.flatMap((image, index) => {
-    const sourceUrl = absoluteImageUrl(typeof image === "string" ? image : image.src);
+    const sourceUrl = absoluteImageUrl(
+      typeof image === "string" ? image : image.src,
+    );
     return sourceUrl
       ? [
           {
@@ -110,6 +116,8 @@ export function normalizeLitlookzProductJson(
 
   const normalized = normalizedProductSchema.parse({
     sourcePlatform: "litlookz",
+    sourceAdapterId: source?.adapterId ?? "litlookz",
+    sourceHostname: source?.hostname ?? "www.litlookzstudio.com",
     sourceUrl: normalizedSourceUrl,
     sourceProductId: product.id ? String(product.id) : undefined,
     handle: product.handle,

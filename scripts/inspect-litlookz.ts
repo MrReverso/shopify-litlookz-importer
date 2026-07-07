@@ -1,5 +1,5 @@
-import { extractLitlookzProduct } from "../src/lib/litlookz/product";
 import { parseSourceUrl } from "../src/lib/source-url";
+import { resolveSourceAdapter } from "../src/lib/sources/registry";
 
 async function main() {
   const input = process.argv[2];
@@ -12,7 +12,8 @@ async function main() {
     throw new Error(
       "Only product URLs are supported by this inspection command.",
     );
-  const product = await extractLitlookzProduct(parsed.handle);
+  const adapter = resolveSourceAdapter(parsed.normalizedUrl);
+  const product = await adapter.extractProduct(new URL(parsed.normalizedUrl));
   console.log(
     JSON.stringify(
       {
@@ -25,13 +26,11 @@ async function main() {
         })),
         variantCount: product.variants.length,
         imageCount: product.images.length,
-        pricePreview: product.variants
-          .slice(0, 3)
-          .map((variant) => ({
-            title: variant.title,
-            price: variant.price,
-            compareAtPrice: variant.compareAtPrice,
-          })),
+        pricePreview: product.variants.slice(0, 3).map((variant) => ({
+          title: variant.title,
+          price: variant.price,
+          compareAtPrice: variant.compareAtPrice,
+        })),
       },
       null,
       2,

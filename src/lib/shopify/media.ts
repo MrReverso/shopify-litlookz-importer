@@ -42,8 +42,8 @@ export function buildVariantImageMap(
   return product.variants.flatMap((variant) => {
     const imageUrl = normalizeHttpsImageUrl(variant.imageUrl);
     const mediaId = imageUrl ? bySource.get(imageUrl) : undefined;
-    return mediaId && variant.sourceVariantId
-      ? [{ sourceVariantId: variant.sourceVariantId, mediaId }]
+    return mediaId
+      ? [{ variantPosition: variant.position, imageUrl, mediaId }]
       : [];
   });
 }

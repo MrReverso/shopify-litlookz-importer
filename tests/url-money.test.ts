@@ -32,7 +32,7 @@ describe("source URL parsing", () => {
 
   it("rejects unsupported hostnames", () => {
     expect(() => parseSourceUrl("https://example.com/products/a")).toThrow(
-      /litlookzstudio/,
+      /No source adapter/,
     );
   });
 

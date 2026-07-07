@@ -34,7 +34,9 @@ export const sizeChartSchema = z.discriminatedUnion("type", [
 export type NormalizedSizeChart = z.infer<typeof sizeChartSchema>;
 
 export const normalizedProductSchema = z.object({
-  sourcePlatform: z.literal("litlookz"),
+  sourcePlatform: z.string().min(1),
+  sourceAdapterId: z.string().min(1),
+  sourceHostname: z.string().min(1),
   sourceUrl: z.string().url(),
   sourceProductId: z.string().optional(),
   handle: z.string().min(1),
@@ -78,6 +80,7 @@ export const normalizedProductSchema = z.object({
     }),
   ),
   sizeChart: sizeChartSchema.optional(),
+  sizeChartFingerprint: z.string().optional(),
 });
 
 export type NormalizedProduct = z.infer<typeof normalizedProductSchema>;

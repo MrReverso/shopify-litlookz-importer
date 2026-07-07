@@ -62,7 +62,14 @@ export function parseCollectionTitle(html: string): string | undefined {
       }
     })
     .find(Boolean);
-  return cleanTitle(firstPresent(jsonLdTitle, $("meta[property='og:title']").attr("content"), $("h1").first().text(), $("title").text()));
+  return cleanTitle(
+    firstPresent(
+      jsonLdTitle,
+      $("meta[property='og:title']").attr("content"),
+      $("h1").first().text(),
+      $("title").text(),
+    ),
+  );
 }
 
 export function parseCollectionProductLinks(html: string) {

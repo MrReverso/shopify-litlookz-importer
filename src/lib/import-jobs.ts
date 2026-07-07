@@ -1,8 +1,8 @@
 import { ImportJobStatus, ImportSourceType } from "@prisma/client";
 import { AppError } from "./errors";
-import { discoverLitlookzCollection } from "./litlookz/collection";
 import { prisma } from "./prisma";
 import { parseSourceUrl } from "./source-url";
+import { resolveSourceAdapter } from "./sources/registry";
 
 export async function createImportJob(sourceUrl: string) {
   const parsed = parseSourceUrl(sourceUrl);
@@ -38,7 +38,16 @@ export async function createImportJob(sourceUrl: string) {
   }
 
   try {
-    const collection = await discoverLitlookzCollection(parsed.handle);
+    const adapter = resolveSourceAdapter(parsed.normalizedUrl);
+    if (!adapter.discoverCollection)
+      throw new AppError(
+        "COLLECTION_DISCOVERY_FAILED",
+        "This source does not support collection discovery.",
+        true,
+      );
+    const collection = await adapter.discoverCollection(
+      new URL(parsed.normalizedUrl),
+    );
     if (collection.productUrls.length === 0)
       throw new AppError(
         "COLLECTION_DISCOVERY_FAILED",

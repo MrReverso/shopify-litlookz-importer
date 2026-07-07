@@ -28,7 +28,7 @@ export async function importProductToShopify(
   const product = normalizedProductSchema.parse(productInput);
   const warnings: string[] = [];
   const fingerprint = sourceFingerprint(
-    product.sourcePlatform,
+    product.sourceAdapterId,
     product.sourceUrl,
     product.sourceProductId,
   );
@@ -47,14 +47,17 @@ export async function importProductToShopify(
     };
   }
 
-  const chartFile = await uploadSizeChartIfNeeded(product.sizeChart);
+  const chartFile = await uploadSizeChartIfNeeded(
+    product.sizeChart,
+    product.sizeChartFingerprint,
+  );
   if (chartFile && product.sizeChart && product.sizeChart.type !== "table") {
     product.sizeChart.shopifyFileId = chartFile.shopifyFileId;
     product.sizeChart.shopifyCdnUrl = chartFile.shopifyCdnUrl;
   }
 
-  const mediaIds = await uploadProductImages(product, warnings);
-  const productSetInput = buildProductSetInput(product, mediaIds);
+  const uploadedMedia = await uploadProductImages(product, warnings);
+  const productSetInput = buildProductSetInput(product, uploadedMedia);
   const data = await shopifyGraphql<{
     productSet: {
       product?: {
@@ -114,36 +117,61 @@ async function uploadProductImages(
   warnings: string[],
 ) {
   const selected = selectedProductImages(product);
-  const mediaIds: string[] = [];
+  const uploadedMedia: Array<{ sourceUrl: string; mediaId: string }> = [];
   for (const image of selected) {
     try {
       const file = await fileCreateFromRemote(image.originalSource, image.alt);
-      mediaIds.push(file.id);
+      uploadedMedia.push({ sourceUrl: image.originalSource, mediaId: file.id });
     } catch (error) {
       warnings.push(
         `Image upload failed for ${image.sourceImageUrl}: ${error instanceof Error ? error.message : "unknown error"}`,
       );
     }
   }
-  return mediaIds;
+  return uploadedMedia;
 }
 
-async function uploadSizeChartIfNeeded(chart?: NormalizedSizeChart) {
+async function uploadSizeChartIfNeeded(
+  chart?: NormalizedSizeChart,
+  fingerprint?: string,
+) {
   if (!chart || chart.type === "table") return undefined;
-  const asset = await prisma.sizeChartAsset.findFirst({
-    where: { type: chart.type, localFilePath: chart.localFilePath },
+  if (!fingerprint)
+    throw new AppError(
+      "SIZE_CHART_UPLOAD_FAILED",
+      "Extracted size chart fingerprint is missing.",
+      true,
+    );
+  const asset = await prisma.sizeChartAsset.findUnique({
+    where: { fingerprint },
   });
   if (asset?.shopifyFileId)
     return {
       shopifyFileId: asset.shopifyFileId,
       shopifyCdnUrl: asset.shopifyCdnUrl ?? undefined,
     };
-  if (!chart.localFilePath) throw new AppError("SIZE_CHART_UPLOAD_FAILED", "Extracted size chart file is missing a local path.", true);
+  if (!chart.localFilePath)
+    throw new AppError(
+      "SIZE_CHART_UPLOAD_FAILED",
+      "Extracted size chart file is missing a local path.",
+      true,
+    );
   const file = await fileCreateFromLocal(chart.localFilePath, chart.altText);
   if (asset) {
     await prisma.sizeChartAsset.update({
       where: { id: asset.id },
       data: { shopifyFileId: file.id, shopifyCdnUrl: file.url },
+    });
+  } else {
+    await prisma.sizeChartAsset.create({
+      data: {
+        fingerprint,
+        type: chart.type,
+        normalizedDataJson: chart,
+        localFilePath: chart.localFilePath,
+        shopifyFileId: file.id,
+        shopifyCdnUrl: file.url,
+      },
     });
   }
   return { shopifyFileId: file.id, shopifyCdnUrl: file.url };
@@ -171,12 +199,13 @@ async function fileCreateFromRemote(originalSource: string, alt?: string) {
       "MEDIA_UPLOAD_FAILED",
       "Shopify did not return an uploaded file.",
     );
-  return { id: file.id, url: undefined as string | undefined };
+  return pollShopifyFile(file.id, "MEDIA_UPLOAD_FAILED");
 }
 
 async function fileCreateFromLocal(localFilePath: string, alt?: string) {
   const bytes = await fs.readFile(localFilePath);
   const filename = path.basename(localFilePath);
+  const mimeType = detectImageMime(bytes, filename);
   const staged = await shopifyGraphql<{
     stagedUploadsCreate: {
       stagedTargets: Array<{
@@ -197,7 +226,7 @@ async function fileCreateFromLocal(localFilePath: string, alt?: string) {
       input: [
         {
           filename,
-          mimeType: "image/png",
+          mimeType,
           resource: "FILE",
           httpMethod: "POST",
         },
@@ -226,7 +255,58 @@ async function fileCreateFromLocal(localFilePath: string, alt?: string) {
       `Staged upload failed with ${upload.status}.`,
     );
   const file = await fileCreateFromRemote(target.resourceUrl, alt);
-  return { ...file, url: target.resourceUrl };
+  return file;
+}
+
+async function pollShopifyFile(fileId: string, errorCode: string) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const data = await shopifyGraphql<{
+      node:
+        | {
+            id: string;
+            fileStatus?: string;
+            image?: { url?: string };
+            url?: string;
+          }
+        | undefined;
+    }>(
+      `query FileStatus($id: ID!) {
+        node(id: $id) {
+          ... on MediaImage { id fileStatus image { url } }
+          ... on GenericFile { id fileStatus url }
+        }
+      }`,
+      { id: fileId },
+    );
+    const status = data.node?.fileStatus;
+    if (status === "READY") {
+      return { id: fileId, url: data.node?.image?.url ?? data.node?.url };
+    }
+    if (status === "FAILED") {
+      throw new AppError(errorCode, "Shopify file processing failed.", true);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return { id: fileId, url: undefined };
+}
+
+function detectImageMime(bytes: Buffer, filename: string) {
+  if (
+    bytes
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  )
+    return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return "image/jpeg";
+  if (
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP"
+  )
+    return "image/webp";
+  if (/\.webp$/i.test(filename)) return "image/webp";
+  if (/\.jpe?g$/i.test(filename)) return "image/jpeg";
+  return "image/png";
 }
 
 async function attachMetafields(

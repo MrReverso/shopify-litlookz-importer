@@ -2,10 +2,10 @@ import { ImportItemStatus, SizeChartStatus } from "@prisma/client";
 import { env } from "@/lib/env";
 import { errorToMessage } from "@/lib/errors";
 import { refreshJobCounts } from "@/lib/import-jobs";
-import { extractLitlookzProduct } from "@/lib/litlookz/product";
 import { prisma } from "@/lib/prisma";
 import { importProductToShopify } from "@/lib/shopify/import";
-import { extractSizeChart } from "@/lib/size-chart/extract";
+import { resolveSourceAdapter } from "@/lib/sources/registry";
+import { closeSharedBrowser } from "@/lib/size-chart/browser-manager";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let stopping = false;
@@ -25,6 +25,7 @@ async function main() {
       workerLoop(index + 1),
     ),
   );
+  await closeSharedBrowser();
 }
 
 async function workerLoop(workerId: number) {
@@ -94,7 +95,10 @@ async function processItem(itemId: string) {
   if (!item) return;
   try {
     if (item.status === ImportItemStatus.EXTRACTING) {
-      const product = await extractLitlookzProduct(item.sourceHandle);
+      const adapter = resolveSourceAdapter(item.normalizedSourceUrl);
+      const product = await adapter.extractProduct(
+        new URL(item.normalizedSourceUrl),
+      );
       await prisma.importItem.update({
         where: { id: item.id },
         data: {
@@ -106,9 +110,15 @@ async function processItem(itemId: string) {
           errorMessage: null,
         },
       });
-      const size = await extractSizeChart(item.normalizedSourceUrl);
-      if (size.chart && size.fingerprint) {
+      const size = adapter.extractSizeChart
+        ? await adapter.extractSizeChart(
+            new URL(item.normalizedSourceUrl),
+            product,
+          )
+        : undefined;
+      if (size?.chart && size.fingerprint) {
         product.sizeChart = size.chart;
+        product.sizeChartFingerprint = size.fingerprint;
         await prisma.sizeChartAsset.upsert({
           where: { fingerprint: size.fingerprint },
           create: {
@@ -127,12 +137,12 @@ async function processItem(itemId: string) {
         where: { id: item.id },
         data: {
           status: "READY_FOR_REVIEW",
-          sizeChartStatus: size.chart
+          sizeChartStatus: size?.chart
             ? (size.chart.type.toUpperCase() as SizeChartStatus)
             : "NOT_FOUND",
           normalizedProductJson: product,
           editedProductJson: product,
-          errorMessage: size.chart
+          errorMessage: size?.chart
             ? null
             : "No size chart found. Product can still be imported.",
           lockedAt: null,

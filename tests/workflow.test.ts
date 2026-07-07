@@ -30,4 +30,26 @@ describe("workflow pure logic", () => {
       fingerprintSizeChart(chart, Buffer.from("image")),
     );
   });
+
+  it("uses identical chart fingerprints for dedupe across products", () => {
+    const first = fingerprintSizeChart(
+      {
+        type: "screenshot",
+        localFilePath: "/tmp/a.png",
+        altText: "Chart",
+        sourceUrl: "https://www.litlookzstudio.com/products/a",
+      },
+      Buffer.from("same-chart"),
+    );
+    const second = fingerprintSizeChart(
+      {
+        type: "screenshot",
+        localFilePath: "/tmp/b.png",
+        altText: "Chart",
+        sourceUrl: "https://www.litlookzstudio.com/products/b",
+      },
+      Buffer.from("same-chart"),
+    );
+    expect(first).toBe(second);
+  });
 });
