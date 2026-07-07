@@ -1,5 +1,6 @@
 (() => {
-  const focusableSelector = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+  const focusableSelector =
+    'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
   document.querySelectorAll("[data-product-size-chart]").forEach((root) => {
     const openButton = root.querySelector("[data-size-chart-open]");

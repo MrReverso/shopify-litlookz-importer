@@ -6,7 +6,7 @@ const allowedTransitions: Record<string, string[]> = {
   EXTRACTING_SIZE_CHART: ["READY_FOR_REVIEW", "FAILED", "QUEUED"],
   READY_FOR_REVIEW: ["READY_FOR_IMPORT", "SKIPPED"],
   READY_FOR_IMPORT: ["IMPORTING"],
-  IMPORTING: ["COMPLETED", "FAILED", "SKIPPED", "QUEUED"]
+  IMPORTING: ["COMPLETED", "FAILED", "SKIPPED", "QUEUED"],
 };
 
 describe("import status transitions", () => {

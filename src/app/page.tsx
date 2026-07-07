@@ -28,12 +28,18 @@ export default function ImportPage() {
     setError("");
     setLoading(true);
     try {
-      const response = await fetch("/api/imports/discover", { method: "POST", body: JSON.stringify({ sourceUrl }) });
+      const response = await fetch("/api/imports/discover", {
+        method: "POST",
+        body: JSON.stringify({ sourceUrl }),
+      });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error?.message ?? "Could not create import job.");
+      if (!response.ok)
+        throw new Error(data.error?.message ?? "Could not create import job.");
       window.location.href = `/imports/${data.jobId}`;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create import job.");
+      setError(
+        err instanceof Error ? err.message : "Could not create import job.",
+      );
     } finally {
       setLoading(false);
     }
@@ -43,7 +49,11 @@ export default function ImportPage() {
     setShopify("Checking...");
     const response = await fetch("/api/shopify/test", { method: "POST" });
     const data = await response.json();
-    setShopify(response.ok ? `Connected to ${data.shop.name}` : data.error?.message ?? "Connection failed");
+    setShopify(
+      response.ok
+        ? `Connected to ${data.shop.name}`
+        : (data.error?.message ?? "Connection failed"),
+    );
   }
 
   return (
@@ -51,9 +61,14 @@ export default function ImportPage() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Private Shopify Importer</h1>
-          <p className="text-sm text-gray-600">Paste a Litlookz Studio product or collection URL.</p>
+          <p className="text-sm text-gray-600">
+            Paste a Litlookz Studio product or collection URL.
+          </p>
         </div>
-        <button onClick={testShopify} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white">
+        <button
+          onClick={testShopify}
+          className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white"
+        >
           Test Shopify
         </button>
       </div>
@@ -70,7 +85,11 @@ export default function ImportPage() {
             placeholder="https://www.litlookzstudio.com/products/example-product"
             className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2"
           />
-          <button disabled={loading} onClick={discover} className="rounded-md bg-blue-700 px-5 py-2 font-medium text-white disabled:opacity-60">
+          <button
+            disabled={loading}
+            onClick={discover}
+            className="rounded-md bg-blue-700 px-5 py-2 font-medium text-white disabled:opacity-60"
+          >
             {loading ? "Extracting..." : "Extract"}
           </button>
         </div>
@@ -92,14 +111,34 @@ export default function ImportPage() {
       <section className="mt-6 rounded-lg bg-white p-5 shadow-sm">
         <h2 className="mb-3 text-lg font-semibold">Recent import jobs</h2>
         {jobs.length === 0 ? (
-          <p className="text-sm text-gray-600">Jobs you open in this browser will appear here.</p>
+          <p className="text-sm text-gray-600">
+            Jobs you open in this browser will appear here.
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b text-gray-500">
-                <tr><th className="py-2">Source</th><th>Status</th><th>Progress</th></tr>
+                <tr>
+                  <th className="py-2">Source</th>
+                  <th>Status</th>
+                  <th>Progress</th>
+                </tr>
               </thead>
-              <tbody>{jobs.map((job) => <tr key={job.id} className="border-b"><td className="py-2"><a className="text-blue-700" href={`/imports/${job.id}`}>{job.sourceUrl}</a></td><td>{job.status}</td><td>{job.completedItems}/{job.totalItems}</td></tr>)}</tbody>
+              <tbody>
+                {jobs.map((job) => (
+                  <tr key={job.id} className="border-b">
+                    <td className="py-2">
+                      <a className="text-blue-700" href={`/imports/${job.id}`}>
+                        {job.sourceUrl}
+                      </a>
+                    </td>
+                    <td>{job.status}</td>
+                    <td>
+                      {job.completedItems}/{job.totalItems}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
         )}

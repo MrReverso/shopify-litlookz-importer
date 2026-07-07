@@ -1,52 +1,96 @@
 import { ImportItemStatus, SizeChartStatus } from "@prisma/client";
 import { env } from "@/lib/env";
 import { errorToMessage } from "@/lib/errors";
-import { extractLitlookzProduct } from "@/lib/litlookz/product";
-import { importProductToShopify } from "@/lib/shopify/import";
-import { prisma } from "@/lib/prisma";
-import { extractSizeChart } from "@/lib/size-chart/extract";
 import { refreshJobCounts } from "@/lib/import-jobs";
+import { extractLitlookzProduct } from "@/lib/litlookz/product";
+import { prisma } from "@/lib/prisma";
+import { importProductToShopify } from "@/lib/shopify/import";
+import { extractSizeChart } from "@/lib/size-chart/extract";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+let stopping = false;
 
 async function main() {
-  console.log(JSON.stringify({ level: "info", message: "worker_started", concurrency: env.IMPORT_CONCURRENCY }));
+  console.log(
+    JSON.stringify({
+      level: "info",
+      message: "worker_started",
+      concurrency: env.IMPORT_CONCURRENCY,
+    }),
+  );
   await recoverUnfinished();
-  while (true) {
+  process.on("SIGINT", () => (stopping = true));
+  await Promise.all(
+    Array.from({ length: env.IMPORT_CONCURRENCY }, (_, index) =>
+      workerLoop(index + 1),
+    ),
+  );
+}
+
+async function workerLoop(workerId: number) {
+  while (!stopping) {
     const item = await claimNextItem();
     if (!item) {
       await sleep(2500);
       continue;
     }
+    console.log(
+      JSON.stringify({
+        level: "info",
+        workerId,
+        message: "item_claimed",
+        itemId: item.id,
+        status: item.status,
+      }),
+    );
     await processItem(item.id);
   }
 }
 
 async function recoverUnfinished() {
   await prisma.importItem.updateMany({
-    where: { status: { in: ["EXTRACTING", "EXTRACTING_SIZE_CHART", "IMPORTING", "MEDIA_UPLOADING"] } },
-    data: { status: "QUEUED", lockedAt: null }
+    where: {
+      status: {
+        in: [
+          "EXTRACTING",
+          "EXTRACTING_SIZE_CHART",
+          "IMPORTING",
+          "MEDIA_UPLOADING",
+          "PRODUCT_CREATED",
+        ],
+      },
+    },
+    data: { status: "QUEUED", lockedAt: null },
   });
 }
 
 async function claimNextItem() {
-  const due = await prisma.importItem.findFirst({
-    where: {
-      selected: true,
-      status: { in: ["QUEUED", "READY_FOR_IMPORT"] },
-      OR: [{ retryAfter: null }, { retryAfter: { lte: new Date() } }]
-    },
-    orderBy: { createdAt: "asc" }
-  });
-  if (!due) return null;
-  return prisma.importItem.update({
-    where: { id: due.id },
-    data: { status: due.status === "READY_FOR_IMPORT" ? "IMPORTING" : "EXTRACTING", lockedAt: new Date() }
+  return prisma.$transaction(async (tx) => {
+    const due = await tx.importItem.findFirst({
+      where: {
+        selected: true,
+        status: { in: ["QUEUED", "READY_FOR_IMPORT"] },
+        lockedAt: null,
+        OR: [{ retryAfter: null }, { retryAfter: { lte: new Date() } }],
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    if (!due) return null;
+    return tx.importItem.update({
+      where: { id: due.id },
+      data: {
+        status: due.status === "READY_FOR_IMPORT" ? "IMPORTING" : "EXTRACTING",
+        lockedAt: new Date(),
+      },
+    });
   });
 }
 
 async function processItem(itemId: string) {
-  const item = await prisma.importItem.findUnique({ where: { id: itemId }, include: { importJob: true } });
+  const item = await prisma.importItem.findUnique({
+    where: { id: itemId },
+    include: { importJob: true },
+  });
   if (!item) return;
   try {
     if (item.status === ImportItemStatus.EXTRACTING) {
@@ -57,58 +101,114 @@ async function processItem(itemId: string) {
           status: "EXTRACTING_SIZE_CHART",
           extractionStatus: "PRODUCT_EXTRACTED",
           sourceProductId: product.sourceProductId,
-          normalizedProductJson: product
-        }
+          normalizedProductJson: product,
+          errorCode: null,
+          errorMessage: null,
+        },
       });
       const size = await extractSizeChart(item.normalizedSourceUrl);
       if (size.chart && size.fingerprint) {
         product.sizeChart = size.chart;
         await prisma.sizeChartAsset.upsert({
           where: { fingerprint: size.fingerprint },
-          create: { fingerprint: size.fingerprint, type: size.chart.type, normalizedDataJson: size.chart, localFilePath: size.localFilePath },
-          update: {}
+          create: {
+            fingerprint: size.fingerprint,
+            type: size.chart.type,
+            normalizedDataJson: size.chart,
+            localFilePath: size.localFilePath,
+          },
+          update: {
+            normalizedDataJson: size.chart,
+            localFilePath: size.localFilePath,
+          },
         });
       }
       await prisma.importItem.update({
         where: { id: item.id },
         data: {
           status: "READY_FOR_REVIEW",
-          sizeChartStatus: size.chart ? (size.chart.type.toUpperCase() as SizeChartStatus) : "NOT_FOUND",
+          sizeChartStatus: size.chart
+            ? (size.chart.type.toUpperCase() as SizeChartStatus)
+            : "NOT_FOUND",
           normalizedProductJson: product,
           editedProductJson: product,
-          lockedAt: null
-        }
+          errorMessage: size.chart
+            ? null
+            : "No size chart found. Product can still be imported.",
+          lockedAt: null,
+        },
       });
     } else if (item.status === ImportItemStatus.IMPORTING) {
-      const product = item.editedProductJson ?? item.normalizedProductJson;
-      const shopifyProduct = await importProductToShopify(product, item.importJob.destinationCollectionTitle ?? undefined);
       await prisma.importItem.update({
         where: { id: item.id },
-        data: { status: "COMPLETED", importStatus: "COMPLETED", shopifyProductId: shopifyProduct.id, shopifyProductHandle: shopifyProduct.handle, lockedAt: null }
+        data: { status: "MEDIA_UPLOADING" },
+      });
+      const product = item.editedProductJson ?? item.normalizedProductJson;
+      const shopifyProduct = await importProductToShopify(
+        product,
+        item.importJob.destinationCollectionTitle ?? undefined,
+      );
+      await prisma.importItem.update({
+        where: { id: item.id },
+        data: {
+          status: shopifyProduct.reused ? "SKIPPED" : "COMPLETED",
+          importStatus: shopifyProduct.reused
+            ? "REUSED_EXISTING_PRODUCT"
+            : "COMPLETED",
+          shopifyProductId: shopifyProduct.id,
+          shopifyProductHandle: shopifyProduct.handle,
+          errorMessage: shopifyProduct.warnings.length
+            ? shopifyProduct.warnings.join("\n")
+            : null,
+          lockedAt: null,
+        },
       });
     }
   } catch (error) {
     const message = errorToMessage(error);
     const retryCount = item.retryCount + 1;
-    const permanent = message.code === "DUPLICATE_PRODUCT" || message.code.endsWith("_INVALID") || message.code === "UNSUPPORTED_URL";
+    const permanent = isPermanent(message.code);
     await prisma.importItem.update({
       where: { id: item.id },
       data: {
-        status: permanent || retryCount >= 3 ? (message.code === "DUPLICATE_PRODUCT" ? "SKIPPED" : "FAILED") : "QUEUED",
+        status: permanent || retryCount >= 3 ? "FAILED" : "QUEUED",
         errorCode: message.code,
         errorMessage: message.message,
         retryCount,
-        retryAfter: permanent ? null : new Date(Date.now() + Math.pow(2, retryCount) * 1000),
-        lockedAt: null
-      }
+        retryAfter: permanent
+          ? null
+          : new Date(Date.now() + Math.pow(2, retryCount) * 1000),
+        lockedAt: null,
+      },
     });
-    console.log(JSON.stringify({ level: "error", itemId: item.id, ...message }));
+    console.log(
+      JSON.stringify({
+        level: "error",
+        itemId: item.id,
+        code: message.code,
+        message: message.message,
+        retryCount,
+      }),
+    );
   } finally {
     await refreshJobCounts(item.importJobId);
   }
 }
 
+function isPermanent(code: string) {
+  return (
+    code === "UNSUPPORTED_URL" ||
+    code.endsWith("_INVALID") ||
+    ["PRODUCT_NOT_FOUND", "COLLECTION_NOT_FOUND"].includes(code)
+  );
+}
+
 main().catch((error) => {
-  console.error(error);
+  console.error(
+    JSON.stringify({
+      level: "fatal",
+      message: error instanceof Error ? error.message : "worker failed",
+    }),
+  );
   process.exit(1);
 });

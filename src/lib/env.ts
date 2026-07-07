@@ -9,7 +9,7 @@ const envSchema = z.object({
   PLAYWRIGHT_HEADLESS: z
     .string()
     .default("true")
-    .transform((value) => value !== "false")
+    .transform((value) => value !== "false"),
 });
 
 export const env = envSchema.parse(process.env);
@@ -18,7 +18,7 @@ export function requireShopifyEnv() {
   const parsed = envSchema
     .extend({
       SHOPIFY_STORE_DOMAIN: z.string().min(1),
-      SHOPIFY_ADMIN_ACCESS_TOKEN: z.string().min(1)
+      SHOPIFY_ADMIN_ACCESS_TOKEN: z.string().min(1),
     })
     .parse(process.env);
   return parsed;

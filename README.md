@@ -60,6 +60,27 @@ npm test
 
 Fixtures live in `tests/fixtures` and do not depend on the live Litlookz site.
 
+## Non-Destructive Source Inspection
+
+You can inspect a Litlookz product without importing anything to Shopify:
+
+```bash
+npm run inspect:litlookz -- "https://www.litlookzstudio.com/products/example"
+```
+
+The command prints a sanitized summary only. It does not save downloaded product content or images.
+
+## Validation Commands
+
+```bash
+npm ci
+npm run db:generate
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+```
+
 ## Troubleshooting
 
 - Shopify test fails: verify `SHOPIFY_STORE_DOMAIN`, token, and scopes.
@@ -67,3 +88,4 @@ Fixtures live in `tests/fixtures` and do not depend on the live Litlookz site.
 - Size chart missing: the product can still be imported; the UI shows `NOT_FOUND`.
 - Duplicate product skipped: the local `ImportedProduct` table already has the same source fingerprint.
 - Prisma schema engine fails locally: the checked-in SQL migration can be applied with `sqlite3 prisma/dev.db < prisma/migrations/20260707143000_init/migration.sql` after setting `DATABASE_URL="file:./dev.db"`.
+- If Playwright reports a missing browser for size-chart extraction, run `npx playwright install chromium`.

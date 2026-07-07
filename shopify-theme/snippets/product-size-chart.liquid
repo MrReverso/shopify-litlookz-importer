@@ -42,8 +42,6 @@
           {% endif %}
         {% elsif chart_file %}
           {{ chart_file | image_url: width: 1400 | image_tag: alt: 'Size chart', loading: 'lazy' }}
-        {% elsif chart_data.imageUrl %}
-          <img src="{{ chart_data.imageUrl | escape }}" alt="{{ chart_data.altText | default: 'Size chart' | escape }}" loading="lazy">
         {% endif %}
       </div>
     </div>
