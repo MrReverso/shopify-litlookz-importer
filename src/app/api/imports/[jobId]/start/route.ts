@@ -14,7 +14,11 @@ export async function POST(
     const { jobId } = await params;
     schema.parse(await request.json());
     const selected = await prisma.importItem.findMany({
-      where: { importJobId: jobId, selected: true },
+      where: {
+        importJobId: jobId,
+        selected: true,
+        status: "READY_FOR_REVIEW",
+      },
       select: {
         status: true,
         editedProductJson: true,
@@ -25,13 +29,6 @@ export async function POST(
       throw new AppError(
         "NO_PRODUCTS_SELECTED",
         "Select at least one product to import.",
-        true,
-      );
-    const unready = selected.filter((item) => item.status !== "READY_FOR_REVIEW");
-    if (unready.length > 0)
-      throw new AppError(
-        "PRODUCTS_NOT_READY",
-        `${unready.length} selected product${unready.length === 1 ? " is" : "s are"} not ready for import.`,
         true,
       );
     selected.forEach((item) =>

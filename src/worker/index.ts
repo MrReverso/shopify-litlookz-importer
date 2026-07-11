@@ -12,29 +12,36 @@ import { closeSharedBrowser } from "@/lib/size-chart/browser-manager";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let stopping = false;
+type WorkerMode = "extract" | "import";
 
 async function main() {
   console.log(
     JSON.stringify({
       level: "info",
       message: "worker_started",
-      concurrency: env.IMPORT_CONCURRENCY,
+      extractionConcurrency: env.EXTRACTION_CONCURRENCY,
+      shopifyImportConcurrency: env.SHOPIFY_IMPORT_CONCURRENCY,
     }),
   );
   await recoverUnfinished();
   process.on("SIGINT", requestStop);
   process.on("SIGTERM", requestStop);
   await Promise.all(
-    Array.from({ length: env.IMPORT_CONCURRENCY }, (_, index) =>
-      workerLoop(index + 1),
-    ),
+    [
+      ...Array.from({ length: env.EXTRACTION_CONCURRENCY }, (_, index) =>
+        workerLoop(`extract-${index + 1}`, "extract"),
+      ),
+      ...Array.from({ length: env.SHOPIFY_IMPORT_CONCURRENCY }, (_, index) =>
+        workerLoop(`import-${index + 1}`, "import"),
+      ),
+    ],
   );
   await closeSharedBrowser();
 }
 
-async function workerLoop(workerId: number) {
+async function workerLoop(workerId: string, mode: WorkerMode) {
   while (!stopping) {
-    const item = await claimNextItem();
+    const item = await claimNextItem(mode);
     if (!item) {
       await sleep(2500);
       continue;
@@ -43,6 +50,7 @@ async function workerLoop(workerId: number) {
       JSON.stringify({
         level: "info",
         workerId,
+        mode,
         message: "item_claimed",
         itemId: item.id,
         status: item.status,
@@ -76,12 +84,12 @@ async function recoverUnfinished() {
   });
 }
 
-async function claimNextItem() {
+async function claimNextItem(mode: WorkerMode) {
   return prisma.$transaction(async (tx) => {
     const due = await tx.importItem.findFirst({
       where: {
         selected: true,
-        status: { in: ["QUEUED", "READY_FOR_IMPORT"] },
+        status: mode === "extract" ? "QUEUED" : "READY_FOR_IMPORT",
         lockedAt: null,
         OR: [{ retryAfter: null }, { retryAfter: { lte: new Date() } }],
       },
@@ -91,7 +99,7 @@ async function claimNextItem() {
     return tx.importItem.update({
       where: { id: due.id },
       data: {
-        status: due.status === "READY_FOR_IMPORT" ? "IMPORTING" : "EXTRACTING",
+        status: mode === "import" ? "IMPORTING" : "EXTRACTING",
         lockedAt: new Date(),
       },
     });

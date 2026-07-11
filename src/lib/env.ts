@@ -8,6 +8,8 @@ const envSchema = z.object({
   SHOPIFY_CLIENT_SECRET: z.string().min(1).optional(),
   SHOPIFY_API_VERSION: z.string().default("2026-07"),
   IMPORT_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
+  EXTRACTION_CONCURRENCY: z.coerce.number().int().min(1).max(6).default(3),
+  SHOPIFY_IMPORT_CONCURRENCY: z.coerce.number().int().min(1).max(3).default(1),
   PLAYWRIGHT_MAX_PAGES: z.coerce.number().int().min(1).max(4).default(2),
   PLAYWRIGHT_HEADLESS: z
     .string()

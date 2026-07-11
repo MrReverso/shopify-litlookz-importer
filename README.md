@@ -47,9 +47,10 @@ SHOPIFY_STORE_DOMAIN="your-store.myshopify.com"
 SHOPIFY_CLIENT_ID="your-dev-dashboard-client-id"
 SHOPIFY_CLIENT_SECRET="your-dev-dashboard-client-secret"
 SHOPIFY_API_VERSION="2026-07"
-IMPORT_CONCURRENCY="1"
+EXTRACTION_CONCURRENCY="3"
+SHOPIFY_IMPORT_CONCURRENCY="1"
 PLAYWRIGHT_HEADLESS="true"
-PLAYWRIGHT_MAX_PAGES="2"
+PLAYWRIGHT_MAX_PAGES="3"
 ```
 
 For current Dev Dashboard apps, the importer exchanges the Client ID and secret for a 24-hour access token and refreshes it automatically. Legacy admin-created custom apps can set `SHOPIFY_ADMIN_ACCESS_TOKEN` instead. All credentials and generated tokens remain server-side. The configured API version is used for every Admin GraphQL request.
@@ -78,7 +79,7 @@ npm run worker
 
 Open [http://localhost:3000](http://localhost:3000). Paste a Litlookz product or collection URL, wait for extraction, review the catalog, confirm content permission, and import the selected products.
 
-The worker retries transient failures with backoff. One failed product does not stop a collection. Restarted workers recover interrupted extraction and publishing work independently.
+The worker extracts three products concurrently by default while keeping Shopify publishing sequential to reduce throttling. You can import products that are ready while the rest of a collection continues extracting. The worker retries transient failures with backoff, one failed product does not stop a collection, and restarted workers recover interrupted extraction and publishing work independently.
 
 ## Size Charts In Dawn
 
