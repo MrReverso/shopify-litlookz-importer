@@ -44,14 +44,15 @@ Fill in the local `.env` file. Never paste the Admin token into chat or commit i
 ```env
 DATABASE_URL="file:./dev.db"
 SHOPIFY_STORE_DOMAIN="your-store.myshopify.com"
-SHOPIFY_ADMIN_ACCESS_TOKEN="shpat_xxxxxxxxx"
+SHOPIFY_CLIENT_ID="your-dev-dashboard-client-id"
+SHOPIFY_CLIENT_SECRET="your-dev-dashboard-client-secret"
 SHOPIFY_API_VERSION="2026-07"
 IMPORT_CONCURRENCY="1"
 PLAYWRIGHT_HEADLESS="true"
 PLAYWRIGHT_MAX_PAGES="2"
 ```
 
-The Shopify token is read only by server code and the worker. The configured API version is used for every Admin GraphQL request.
+For current Dev Dashboard apps, the importer exchanges the Client ID and secret for a 24-hour access token and refreshes it automatically. Legacy admin-created custom apps can set `SHOPIFY_ADMIN_ACCESS_TOKEN` instead. All credentials and generated tokens remain server-side. The configured API version is used for every Admin GraphQL request.
 
 ## Shopify Scopes
 
