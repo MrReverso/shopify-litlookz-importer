@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AppError } from "./errors";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default("file:./dev.db"),
@@ -20,7 +21,7 @@ const envSchema = z.object({
 export const env = envSchema.parse(process.env);
 
 export function requireShopifyEnv() {
-  const parsed = envSchema
+  const result = envSchema
     .extend({
       SHOPIFY_STORE_DOMAIN: z.string().min(1),
     })
@@ -37,6 +38,13 @@ export function requireShopifyEnv() {
         });
       }
     })
-    .parse(process.env);
-  return parsed;
+    .safeParse(process.env);
+  if (!result.success) {
+    throw new AppError(
+      "SHOPIFY_CONFIG_INVALID",
+      result.error.issues.map((issue) => issue.message).join(" "),
+      true,
+    );
+  }
+  return result.data;
 }

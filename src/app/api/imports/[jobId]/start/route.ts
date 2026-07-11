@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { AppError, errorToMessage } from "@/lib/errors";
+import { requireShopifyEnv } from "@/lib/env";
 import { normalizedProductSchema } from "@/lib/types";
 
 const schema = z.object({ permissionConfirmed: z.literal(true) });
@@ -13,6 +14,7 @@ export async function POST(
   try {
     const { jobId } = await params;
     schema.parse(await request.json());
+    requireShopifyEnv();
     const selected = await prisma.importItem.findMany({
       where: {
         importJobId: jobId,

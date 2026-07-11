@@ -203,10 +203,17 @@ async function processItem(itemId: string) {
     const message = errorToMessage(error);
     const retryCount = item.retryCount + 1;
     const permanent = isPermanent(message.code);
+    const failedDuringImport = item.status === ImportItemStatus.IMPORTING;
     await prisma.importItem.update({
       where: { id: item.id },
       data: {
-        status: permanent || retryCount >= 3 ? "FAILED" : "QUEUED",
+        status:
+          permanent || retryCount >= 3
+            ? "FAILED"
+            : failedDuringImport
+              ? "READY_FOR_IMPORT"
+              : "QUEUED",
+        importStatus: failedDuringImport ? "FAILED_DURING_IMPORT" : undefined,
         errorCode: message.code,
         errorMessage: message.message,
         retryCount,
