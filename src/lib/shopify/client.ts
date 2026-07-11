@@ -132,6 +132,22 @@ function clearCachedToken() {
 export async function testShopifyConnection() {
   const data = await shopifyGraphql<{
     shop: { name: string; myshopifyDomain: string };
-  }>(`query { shop { name myshopifyDomain } }`);
-  return data.shop;
+    currentAppInstallation: { accessScopes: Array<{ handle: string }> };
+  }>(`query {
+    shop { name myshopifyDomain }
+    currentAppInstallation { accessScopes { handle } }
+  }`);
+  const scopes = data.currentAppInstallation.accessScopes.map(
+    (scope) => scope.handle,
+  );
+  const required = ["write_products", "write_files"];
+  const missing = required.filter((scope) => !scopes.includes(scope));
+  if (missing.length) {
+    throw new AppError(
+      "SHOPIFY_SCOPES_MISSING",
+      `Shopify is connected, but the installed app is missing required scopes: ${missing.join(", ")}. Add the scopes to a new app version, release it, and update the installation.`,
+      true,
+    );
+  }
+  return { ...data.shop, scopes };
 }
