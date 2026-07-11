@@ -3,7 +3,10 @@ import { env } from "@/lib/env";
 import { errorToMessage } from "@/lib/errors";
 import { refreshJobCounts } from "@/lib/import-jobs";
 import { prisma } from "@/lib/prisma";
-import { importProductToShopify } from "@/lib/shopify/import";
+import {
+  importProductToShopify,
+  type ShopifyImportStage,
+} from "@/lib/shopify/import";
 import { resolveSourceAdapter } from "@/lib/sources/registry";
 import { closeSharedBrowser } from "@/lib/size-chart/browser-manager";
 
@@ -19,7 +22,8 @@ async function main() {
     }),
   );
   await recoverUnfinished();
-  process.on("SIGINT", () => (stopping = true));
+  process.on("SIGINT", requestStop);
+  process.on("SIGTERM", requestStop);
   await Promise.all(
     Array.from({ length: env.IMPORT_CONCURRENCY }, (_, index) =>
       workerLoop(index + 1),
@@ -51,17 +55,24 @@ async function workerLoop(workerId: number) {
 async function recoverUnfinished() {
   await prisma.importItem.updateMany({
     where: {
+      status: { in: ["EXTRACTING", "EXTRACTING_SIZE_CHART"] },
+    },
+    data: { status: "QUEUED", lockedAt: null },
+  });
+  await prisma.importItem.updateMany({
+    where: {
       status: {
         in: [
-          "EXTRACTING",
-          "EXTRACTING_SIZE_CHART",
           "IMPORTING",
           "MEDIA_UPLOADING",
+          "MEDIA_UPLOADED",
           "PRODUCT_CREATED",
+          "SIZE_CHART_ATTACHED",
+          "COLLECTION_ASSIGNED",
         ],
       },
     },
-    data: { status: "QUEUED", lockedAt: null },
+    data: { status: "READY_FOR_IMPORT", lockedAt: null },
   });
 }
 
@@ -157,6 +168,12 @@ async function processItem(itemId: string) {
       const shopifyProduct = await importProductToShopify(
         product,
         item.importJob.destinationCollectionTitle ?? undefined,
+        async (status: ShopifyImportStage) => {
+          await prisma.importItem.update({
+            where: { id: item.id },
+            data: { status },
+          });
+        },
       );
       await prisma.importItem.update({
         where: { id: item.id },
@@ -203,6 +220,10 @@ async function processItem(itemId: string) {
   } finally {
     await refreshJobCounts(item.importJobId);
   }
+}
+
+function requestStop() {
+  stopping = true;
 }
 
 function isPermanent(code: string) {

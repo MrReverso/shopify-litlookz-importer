@@ -1,76 +1,99 @@
-# Private Shopify Litlookz Importer
+# Private Shopify Product Importer
 
-Local Next.js app and worker for importing Litlookz Studio product or collection URLs into one Shopify store as draft products.
+A local, personal-use catalog workspace for reviewing and importing products from supported storefronts into one Shopify store. Litlookz Studio is the first source adapter. Products are always created as Shopify drafts.
 
-## Installation
+## What It Does
 
-```bash
-npm install
-cp .env.example .env
-npx playwright install chromium
-npm run db:generate
-npm run db:migrate
+- Accepts a supported product or collection URL.
+- Discovers paginated collections in source order without loading every product in the request.
+- Extracts product copy, images, options, variants, prices, SKUs, barcodes, and variant images.
+- Extracts product-specific size charts from structured HTML first and Playwright as a fallback.
+- Lets you edit products, choose images and variants, bulk-adjust prices, and assign a destination collection.
+- Imports selected products as drafts, uploads files to Shopify, attaches size-chart metafields, and avoids duplicate products.
+- Processes each catalog item independently through a persistent SQLite queue.
+
+This is not a public Shopify app. It has no accounts, OAuth onboarding, billing, subscriptions, or multi-store support.
+
+## Architecture
+
+The Next.js app creates and edits import jobs. A separate worker extracts and publishes queued products. Source-specific behavior lives behind `SourceAdapter`; normalized catalog models, Shopify operations, size-chart extraction, queue logic, and UI code remain separate.
+
+```text
+Source URL -> SourceAdapter -> NormalizedProduct -> Review/edit -> Shopify draft
+                   |                                  |
+                   +-> collection discovery           +-> images, variants,
+                   +-> size-chart extraction               collection, metafields
 ```
 
-## Shopify Custom App Setup
+SQLite is the durable local queue. No Redis is required. Playwright uses one shared browser with a configurable page limit.
 
-Create a Shopify custom app in your store admin, install it, then copy the Admin API access token into `.env`.
+## Setup
 
-Required scopes:
+Requirements: Node.js 22+, npm, and a Shopify custom app for your store.
 
-- `write_products`
+```bash
+npm ci
+cp .env.example .env
+npm run db:generate
+npm run db:migrate
+npx playwright install chromium
+```
+
+Fill in the local `.env` file. Never paste the Admin token into chat or commit it.
+
+```env
+DATABASE_URL="file:./dev.db"
+SHOPIFY_STORE_DOMAIN="your-store.myshopify.com"
+SHOPIFY_ADMIN_ACCESS_TOKEN="shpat_xxxxxxxxx"
+SHOPIFY_API_VERSION="2026-07"
+IMPORT_CONCURRENCY="1"
+PLAYWRIGHT_HEADLESS="true"
+PLAYWRIGHT_MAX_PAGES="2"
+```
+
+The Shopify token is read only by server code and the worker. The configured API version is used for every Admin GraphQL request.
+
+## Shopify Scopes
+
+Create and install a custom app in Shopify admin with:
+
 - `read_products`
-- `write_files`
+- `write_products`
 - `read_files`
-- `write_content`
+- `write_files`
 - `read_content`
+- `write_content`
 
-## Environment Variables
-
-Use `.env.example` as the template. `SHOPIFY_ADMIN_ACCESS_TOKEN` is read only by server routes and the worker, never by browser code.
+Use the dashboard's **Test Shopify** button after adding the credentials.
 
 ## Run
 
-Start the app and worker in separate terminals:
+Start these in separate terminals:
 
 ```bash
 npm run dev
 npm run worker
 ```
 
-Open `http://localhost:3000`, paste a Litlookz product or collection URL, review the extracted products, confirm permission, and import selected products.
+Open [http://localhost:3000](http://localhost:3000). Paste a Litlookz product or collection URL, wait for extraction, review the catalog, confirm content permission, and import the selected products.
 
-## Product Imports
+The worker retries transient failures with backoff. One failed product does not stop a collection. Restarted workers recover interrupted extraction and publishing work independently.
 
-Product URLs use `/products/[handle]`. The worker fetches Shopify-style product JSON first, falls back to HTML, extracts a product-specific size chart with Playwright, and leaves the product in `READY_FOR_REVIEW`.
+## Size Charts In Dawn
 
-## Collection Imports
+The importer writes table charts to `custom.size_chart_data` and uploaded image/screenshot charts to the `custom.size_chart_file` file-reference metafield. It never stores local paths or relies on source image URLs in storefront metafields.
 
-Collection URLs use `/collections/[handle]`. Discovery tries Shopify collection JSON, then paginated HTML. Each product is saved as its own queue item so failures do not stop the collection.
+Copy the files from `shopify-theme/` into Dawn and follow [shopify-theme/README.md](shopify-theme/README.md). The snippet renders beside the size selector only when the product has chart data.
 
-## Dawn Size Chart
+## Source Inspection
 
-Copy `shopify-theme/snippets/product-size-chart.liquid`, `shopify-theme/assets/product-size-chart.js`, and `shopify-theme/assets/product-size-chart.css` into Dawn. Follow `shopify-theme/README.md` to add the asset tags and render the snippet beside the Size selector.
-
-## Tests
-
-```bash
-npm test
-```
-
-Fixtures live in `tests/fixtures` and do not depend on the live Litlookz site.
-
-## Non-Destructive Source Inspection
-
-You can inspect a Litlookz product without importing anything to Shopify:
+Inspect a public Litlookz product without importing or saving its content:
 
 ```bash
 npm run inspect:litlookz -- "https://www.litlookzstudio.com/products/example"
 ```
 
-The command prints a sanitized summary only. It does not save downloaded product content or images.
-
-## Validation Commands
+## Verification
 
 ```bash
 npm ci
@@ -81,11 +104,20 @@ npm run test
 npm run build
 ```
 
+CI runs the same checks on Node.js 22 without Shopify credentials.
+
+## Current Limits
+
+- Litlookz Studio is the only registered source adapter. The generic Shopify-store adapter is the base for future source-specific integrations.
+- A real end-to-end publish requires your private Shopify custom-app credentials in local `.env`.
+- Dawn theme files must be installed manually because this local tool does not modify your live theme.
+- Source storefront changes can require adapter maintenance; extraction failures remain visible and retryable per product.
+
 ## Troubleshooting
 
-- Shopify test fails: verify `SHOPIFY_STORE_DOMAIN`, token, and scopes.
-- Worker does nothing: check that `npm run worker` is running and that items are selected.
-- Size chart missing: the product can still be imported; the UI shows `NOT_FOUND`.
-- Duplicate product skipped: the local `ImportedProduct` table already has the same source fingerprint.
-- Prisma schema engine fails locally: the checked-in SQL migration can be applied with `sqlite3 prisma/dev.db < prisma/migrations/20260707143000_init/migration.sql` after setting `DATABASE_URL="file:./dev.db"`.
-- If Playwright reports a missing browser for size-chart extraction, run `npx playwright install chromium`.
+- **Database table missing:** run `npm run db:migrate` after creating `.env`.
+- **Shopify connection fails:** verify the store domain, token, API version, and scopes.
+- **Items remain queued:** keep `npm run worker` running in the second terminal.
+- **Chromium is missing:** run `npx playwright install chromium`.
+- **Size chart is not found:** the product can still import; the preview reports `NOT_FOUND`.
+- **Product is skipped:** the importer found the same source fingerprint locally or in Shopify metafields and reused the existing draft/product assignment.

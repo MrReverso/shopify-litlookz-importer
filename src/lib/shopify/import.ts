@@ -21,9 +21,17 @@ export type ShopifyImportResult = {
   reused?: boolean;
 };
 
+export type ShopifyImportStage =
+  | "MEDIA_UPLOADING"
+  | "MEDIA_UPLOADED"
+  | "PRODUCT_CREATED"
+  | "SIZE_CHART_ATTACHED"
+  | "COLLECTION_ASSIGNED";
+
 export async function importProductToShopify(
   productInput: unknown,
   collectionTitle?: string,
+  onStage?: (stage: ShopifyImportStage) => Promise<void>,
 ): Promise<ShopifyImportResult> {
   const product = normalizedProductSchema.parse(productInput);
   const warnings: string[] = [];
@@ -37,8 +45,10 @@ export async function importProductToShopify(
       where: { sourceFingerprint: fingerprint },
     })) ?? (await findExistingBySourceMetafield(product));
   if (existing) {
-    if (collectionTitle)
+    if (collectionTitle) {
       await addProductToCollection(existing.shopifyProductId, collectionTitle);
+      await onStage?.("COLLECTION_ASSIGNED");
+    }
     return {
       id: existing.shopifyProductId,
       handle: existing.shopifyProductHandle,
@@ -56,7 +66,9 @@ export async function importProductToShopify(
     product.sizeChart.shopifyCdnUrl = chartFile.shopifyCdnUrl;
   }
 
+  await onStage?.("MEDIA_UPLOADING");
   const uploadedMedia = await uploadProductImages(product, warnings);
+  await onStage?.("MEDIA_UPLOADED");
   const productSetInput = buildProductSetInput(product, uploadedMedia);
   const data = await shopifyGraphql<{
     productSet: {
@@ -94,10 +106,14 @@ export async function importProductToShopify(
       "PRODUCT_CREATE_FAILED",
       "Shopify did not return a product.",
     );
+  await onStage?.("PRODUCT_CREATED");
 
   await attachMetafields(shopifyProduct.id, product, chartFile?.shopifyFileId);
-  if (collectionTitle)
+  await onStage?.("SIZE_CHART_ATTACHED");
+  if (collectionTitle) {
     await addProductToCollection(shopifyProduct.id, collectionTitle);
+    await onStage?.("COLLECTION_ASSIGNED");
+  }
 
   await prisma.importedProduct.create({
     data: {

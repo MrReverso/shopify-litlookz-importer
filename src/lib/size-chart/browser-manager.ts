@@ -1,7 +1,7 @@
 import { chromium, type Browser, type Page } from "playwright";
 import { env } from "../env";
 
-const maxPages = Math.max(1, Number(process.env.PLAYWRIGHT_MAX_PAGES ?? "2"));
+const maxPages = env.PLAYWRIGHT_MAX_PAGES;
 let browser: Browser | undefined;
 let activePages = 0;
 const waiters: Array<() => void> = [];

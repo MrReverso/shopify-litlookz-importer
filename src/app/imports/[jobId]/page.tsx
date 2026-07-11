@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { addMoney, multiplyMoney, roundTo99 } from "@/lib/money";
 import type { NormalizedProduct } from "@/lib/types";
 
 type ImportItem = {
@@ -16,6 +15,7 @@ type ImportItem = {
   shopifyProductHandle: string | null;
   errorCode: string | null;
   errorMessage: string | null;
+  updatedAt: string;
 };
 
 type Job = {
@@ -59,18 +59,10 @@ export default function ImportJobPage({
   }, [jobId]);
 
   useEffect(() => {
-    if (!job) return;
     setDestinationTitle(
-      job.destinationCollectionTitle ?? job.sourceCollectionTitle ?? "",
+      job?.destinationCollectionTitle ?? job?.sourceCollectionTitle ?? "",
     );
-    const raw = localStorage.getItem("recent-import-jobs");
-    const existing = raw ? (JSON.parse(raw) as Job[]) : [];
-    const next = [
-      job,
-      ...existing.filter((entry) => entry.id !== job.id),
-    ].slice(0, 8);
-    localStorage.setItem("recent-import-jobs", JSON.stringify(next));
-  }, [job]);
+  }, [job?.destinationCollectionTitle, job?.sourceCollectionTitle]);
 
   const counts = useMemo(() => {
     const items = job?.items ?? [];
@@ -87,6 +79,9 @@ export default function ImportJobPage({
       completed: items.filter((item) => item.status === "COMPLETED").length,
       failed: items.filter((item) => item.status === "FAILED").length,
       skipped: items.filter((item) => item.status === "SKIPPED").length,
+      selectedReady: items.filter(
+        (item) => item.selected && item.status === "READY_FOR_REVIEW",
+      ).length,
     };
   }, [job]);
 
@@ -104,52 +99,40 @@ export default function ImportJobPage({
   }
 
   async function bulkSelected(selected: boolean) {
-    await Promise.all(
-      (job?.items ?? []).map((item) => patchItem(item, { selected })),
-    );
+    await bulkAction({ action: "select", selected });
   }
 
   async function applyPrices(
     kind: "multiply" | "add" | "round99" | "compare" | "clearCompare",
   ) {
-    if (!job) return;
-    await Promise.all(
-      job.items
-        .filter((item) => item.selected)
-        .map((item) => {
-          const product = structuredClone(
-            item.editedProductJson ?? item.normalizedProductJson,
-          );
-          if (!product) return Promise.resolve();
-          product.variants = product.variants.map((variant) => {
-            const price =
-              kind === "multiply"
-                ? multiplyMoney(variant.price, priceMultiplier)
-                : kind === "add"
-                  ? addMoney(variant.price, priceAdd)
-                  : kind === "round99"
-                    ? roundTo99(variant.price)
-                    : variant.price;
-            return {
-              ...variant,
-              price,
-              compareAtPrice:
-                kind === "compare"
-                  ? multiplyMoney(price, compareMultiplier)
-                  : kind === "clearCompare"
-                    ? undefined
-                    : variant.compareAtPrice,
-            };
-          });
-          return patchItem(item, { editedProductJson: product });
-        }),
-    );
+    const value =
+      kind === "multiply"
+        ? priceMultiplier
+        : kind === "add"
+          ? priceAdd
+          : kind === "compare"
+            ? compareMultiplier
+            : undefined;
+    await bulkAction({ action: "price", operation: kind, value });
+  }
+
+  async function bulkAction(action: Record<string, unknown>) {
+    setError("");
+    const response = await fetch(`/api/imports/${jobId}/bulk`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(action),
+    });
+    const data = await response.json();
+    if (!response.ok) setError(data.error?.message ?? "Bulk update failed.");
+    await loadJob(jobId, setJob, setError);
   }
 
   async function startImport() {
     setError("");
     const response = await fetch(`/api/imports/${jobId}/start`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ permissionConfirmed: confirmed }),
     });
     const data = await response.json();
@@ -166,6 +149,7 @@ export default function ImportJobPage({
   async function saveDestinationTitle() {
     const response = await fetch(`/api/imports/${jobId}`, {
       method: "PATCH",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ destinationCollectionTitle: destinationTitle }),
     });
     const data = await response.json();
@@ -174,7 +158,12 @@ export default function ImportJobPage({
     await loadJob(jobId, setJob, setError);
   }
 
-  if (!job) return <main className="p-8">Loading import job...</main>;
+  if (!job)
+    return (
+      <main className="grid min-h-screen place-items-center text-sm text-gray-500">
+        Loading import job...
+      </main>
+    );
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6">
@@ -300,10 +289,11 @@ export default function ImportJobPage({
             </button>
             <button
               onClick={startImport}
-              disabled={!confirmed}
-              className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              disabled={!confirmed || counts.selectedReady === 0}
+              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
             >
-              Import selected products
+              Import {counts.selectedReady || "selected"} product
+              {counts.selectedReady === 1 ? "" : "s"}
             </button>
           </div>
         </div>
@@ -312,7 +302,7 @@ export default function ImportJobPage({
       <div className="space-y-4">
         {job.items.map((item) => (
           <ProductCard
-            key={item.id}
+            key={`${item.id}-${item.updatedAt}`}
             item={item}
             onPatch={(patch) => patchItem(item, patch)}
           />
@@ -334,7 +324,20 @@ function ProductCard({
   const product = item.editedProductJson ?? item.normalizedProductJson;
   const [draft, setDraft] = useState(product);
   const [dirty, setDirty] = useState(false);
-  useEffect(() => setDraft(product), [product]);
+
+  if (!product || !draft) {
+    return (
+      <section className="flex items-center justify-between gap-4 rounded-md border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="min-w-0">
+          <p className="truncate font-medium text-gray-900">
+            {item.sourceUrl.split("/").filter(Boolean).at(-1)?.replaceAll("-", " ")}
+          </p>
+          <p className="truncate text-xs text-gray-500">{item.sourceUrl}</p>
+        </div>
+        <StatusBadge status={item.status} />
+      </section>
+    );
+  }
 
   function updateProduct(patch: Partial<NormalizedProduct>) {
     if (!draft) return;
@@ -456,7 +459,7 @@ function ProductCard({
           </div>
           <SizeChartPreview product={draft} />
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead className="border-b text-gray-500">
                 <tr>
                   <th className="py-2">Include</th>
