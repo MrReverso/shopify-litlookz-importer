@@ -22,6 +22,7 @@ export async function POST(
           importStatus: null,
           errorCode: null,
           errorMessage: null,
+          retryCount: 0,
           retryAfter: null,
         },
       }),
