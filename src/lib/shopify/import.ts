@@ -115,13 +115,21 @@ export async function importProductToShopify(
     await onStage?.("COLLECTION_ASSIGNED");
   }
 
-  await prisma.importedProduct.create({
-    data: {
+  await prisma.importedProduct.upsert({
+    where: { sourceFingerprint: fingerprint },
+    create: {
       sourceUrl: product.sourceUrl,
       sourceProductId: product.sourceProductId,
       sourceFingerprint: fingerprint,
       shopifyProductId: shopifyProduct.id,
       shopifyProductHandle: shopifyProduct.handle,
+    },
+    update: {
+      sourceUrl: product.sourceUrl,
+      sourceProductId: product.sourceProductId,
+      shopifyProductId: shopifyProduct.id,
+      shopifyProductHandle: shopifyProduct.handle,
+      lastImportedAt: new Date(),
     },
   });
 

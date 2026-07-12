@@ -96,13 +96,15 @@ async function claimNextItem(mode: WorkerMode) {
       orderBy: { createdAt: "asc" },
     });
     if (!due) return null;
-    return tx.importItem.update({
-      where: { id: due.id },
+    const claimed = await tx.importItem.updateMany({
+      where: { id: due.id, status: due.status, lockedAt: null },
       data: {
         status: mode === "import" ? "IMPORTING" : "EXTRACTING",
         lockedAt: new Date(),
       },
     });
+    if (claimed.count !== 1) return null;
+    return tx.importItem.findUnique({ where: { id: due.id } });
   });
 }
 
