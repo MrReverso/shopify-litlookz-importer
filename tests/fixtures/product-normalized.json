@@ -1,5 +1,7 @@
 {
   "sourcePlatform": "litlookz",
+  "sourceAdapterId": "litlookz",
+  "sourceHostname": "www.litlookzstudio.com",
   "sourceUrl": "https://www.litlookzstudio.com/products/sample",
   "sourceProductId": "123",
   "handle": "sample",

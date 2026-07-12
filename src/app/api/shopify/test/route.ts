@@ -7,6 +7,9 @@ export async function POST() {
     const shop = await testShopifyConnection();
     return NextResponse.json({ ok: true, shop });
   } catch (error) {
-    return NextResponse.json({ ok: false, error: errorToMessage(error) }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: errorToMessage(error) },
+      { status: 400 },
+    );
   }
 }

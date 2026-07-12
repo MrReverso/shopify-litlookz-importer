@@ -1,11 +1,32 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-export async function POST(_request: Request, { params }: { params: Promise<{ jobId: string }> }) {
+export async function POST(
+  _request: Request,
+  { params }: { params: Promise<{ jobId: string }> },
+) {
   const { jobId } = await params;
-  await prisma.importItem.updateMany({
+  const failed = await prisma.importItem.findMany({
     where: { importJobId: jobId, status: "FAILED" },
-    data: { status: "QUEUED", errorCode: null, errorMessage: null, retryAfter: null }
+    select: { id: true, importStatus: true },
   });
-  return NextResponse.json({ ok: true });
+  await prisma.$transaction(
+    failed.map((item) =>
+      prisma.importItem.update({
+        where: { id: item.id },
+        data: {
+          status:
+            item.importStatus === "FAILED_DURING_IMPORT"
+              ? "READY_FOR_IMPORT"
+              : "QUEUED",
+          importStatus: null,
+          errorCode: null,
+          errorMessage: null,
+          retryCount: 0,
+          retryAfter: null,
+        },
+      }),
+    ),
+  );
+  return NextResponse.json({ ok: true, retried: failed.length });
 }
